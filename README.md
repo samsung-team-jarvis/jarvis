@@ -5,6 +5,35 @@
 
 2026-2 모바일시스템응용프로젝트 · 삼성팀 · 산업체 멘토 마음AI
 
+**보드 실측 (Orange Pi 5 Plus, 2026-11-17):** 명령 해석 정확도 91.6% · 실제 마이크로 새로 녹음한 명령 20/20 · 말 끝 → 장치 동작 1.3초 · 30분 연속 구동 제어 75/75 성공 · 위험 상태 켜기 통과 0% ([METRICS](docs/METRICS.md))
+
+## 팀 소개
+
+2026학년도 2학기 모바일시스템응용프로젝트(산학협력프로젝트) N분반 5팀 **삼성**
+
+| 이름 | 역할 | 맡은 영역 |
+|---|---|---|
+| 신지호 | 팀장 | 발표 · 일정 관리 |
+| 이현종 | 팀원 | 음성 → 명령 AI(받아쓰기 · LLM 학습 · 변환), 보드 통합 · 측정 |
+| 최지환 | 팀원 | 상황 인식(State Machine) · Safety Guard |
+| 최석진 | 팀원 | Unity 가상 주방 |
+
+- 지도교수: 정병덕 교수
+- 산업체 멘토: 마음AI 김민선 매니저 — 마음AI 특강(On-device AI)과 SUDA 데이터 시트의 함수 토큰 출력 형식 · 데이터 구축 방식을 이식했다 ([학교 제공 자료](docs/school-materials.md))
+
+## 개발문서 (6종)
+
+| # | 문서 | 내용 |
+|---|---|---|
+| 1 | [요구사항정의서](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev1_requirements.pdf) | 사용자 · 기능 · 비기능 요구사항, 팀 목표 |
+| 2 | [아키텍처설계서](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev2_architecture.pdf) | 서비스 구성, 메시지 흐름, 안전 3계층 |
+| 3 | [모델설계및최적화](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev3_model_design.pdf) | LLM 데이터 · LoRA 학습 · 양자화, 사람 감지 모델 |
+| 4 | [API및인터페이스정의서](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev4_api_interface.pdf) | MQTT 토픽 · 메시지 형식, 함수 토큰 규격 |
+| 5 | [테스트계획서및결과보고서](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev5_test_report.pdf) | 평가 지표, 보드 실측 결과 |
+| 6 | [배포및통합가이드](https://github.com/samsung-team-jarvis/jarvis/releases/download/v1.0-final/dev6_deploy_guide.pdf) | 보드 설치 · 실행 · 가상 주방 연결 |
+
+PDF는 [Release v1.0-final](https://github.com/samsung-team-jarvis/jarvis/releases/tag/v1.0-final)에 첨부되어 있다. 문서의 근거(측정 기록 · 결정 기록)는 저장소의 [METRICS](docs/METRICS.md)와 [결정 기록](docs/decisions/index.md)에 있다.
+
 ## 어떻게 동작하나
 
 ```text
@@ -13,7 +42,7 @@
    ▼
  audio_svc ── VAD → STT(SenseVoice) → 호출어 ──▶ stt/text
                                                    │
- llm_svc ──── STT 오인식 사전 → 규칙 파서 (→ LLM) ──▶ llm/function_call  {"action":"TURN_ON","target":"hood"}
+ llm_svc ──── STT 오인식 사전 → LLM (→ 규칙 파서) ──▶ llm/function_call  {"action":"TURN_ON","target":"hood"}
                                                    │
  🖥 가상 주방 ─캡처 화면→ vision_svc · ─온도→ kitchen_gw ─▶ fusion_svc ─▶ safety_guard ──▶ control/command ─▶ kitchen_gw ─▶ 가상 주방 장치
                                                    │
@@ -22,7 +51,7 @@
 
 - 서비스는 프로세스마다 따로 돌고, **로컬 MQTT**로 [정해진 형식](docs/architecture/interfaces.md)의 메시지만 주고받는다.
 - **안전은 LLM에 맡기지 않는다**: LLM은 명령을 해석만 하고, 위험 판단은 규칙 기반 Safety Guard, 마지막 차단은 가상 주방 쪽 자체 안전장치가 한다 ([안전 3계층](docs/decisions/2026-10-01-safety-layers.md)).
-- 지금 동작하는 장치는 3종(후드, 1·2번 화구)이다. 8종(튀김기·조명·에어컨·선풍기·음악·결제 추가)으로 넓히는 중이다 (PLAN LLM-13·14).
+- 장치 8종(후드, 1·2번 화구, 튀김기, 조명, 에어컨, 선풍기, 음악)과 결제 요청을 다룬다 ([명령 스키마](common/function_call.py)).
 - 진행 상황은 [PLAN](docs/PLAN.md)의 Phase·Gate가 기준이다.
 
 ## 구성 요소
@@ -30,7 +59,7 @@
 | 구성 | 하는 일 | 담당 (작업물) | 문서 |
 |---|---|---|---|
 | `services/audio_svc` | 마이크 → VAD → STT → 호출어, 음성 응답(TTS) | 이현종 ② | [README](services/audio_svc/README.md) |
-| `services/llm_svc` | 받아쓴 문장 → 명령 (규칙 파서, LLM 연결 예정) | 이현종 ② | [README](services/llm_svc/README.md) |
+| `services/llm_svc` | 받아쓴 문장 → 명령 (LoRA 미세 조정 Qwen3-0.6B, llama.cpp 8비트 · 형식이 틀리면 규칙 파서로 대체) | 이현종 ② | [README](services/llm_svc/README.md) |
 | `services/safety_guard` · `fusion_svc` | 명령 판정·긴급 정지 (Guard v0) / 상황 인식(State Machine v1) | 최지환 ③ | [safety_guard](services/safety_guard/README.md) · [fusion_svc](services/fusion_svc/README.md) |
 | `services/kitchen_gw` | 보드 ↔ 가상 주방 연결(제어·결과 확인·온도·생존 신호), 가짜 가상 주방 | 이현종 ② | [README](services/kitchen_gw/README.md) |
 | `kitchen` (Unity) | 가상 주방: 장면·장치·가상 온도·캡처 화면 | 최석진 ④ | [README](kitchen/README.md) · [연결 안내](recipes/unity-kitchen-link.md) |
